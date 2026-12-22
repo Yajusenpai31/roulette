@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>抽選ルーレット</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#17332f">
+<meta name="claude:search" content="選択肢を自分で書いて回す抽選ルーレット。丸い盤が回転し、上の三角が指した項目が結果になる。くじ引き、順番決め、プレゼントの当選者選びに。">
+<style>
+:root{--bg:#eef4f2;--card:#fff;--ink:#17332f;--line:#b9cfca;--btn:#17332f;--btnink:#fff;box-sizing:border-box;color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#102421;--card:#19332f;--ink:#e8f4f1;--line:#355a54;--btn:#e8f4f1;--btnink:#102421;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#102421;--card:#19332f;--ink:#e8f4f1;--line:#355a54;--btn:#e8f4f1;--btnink:#102421;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Hiragino Maru Gothic ProN",system-ui,sans-serif}
+main{max-width:420px;margin:auto;padding:16px;text-align:center}
+input,textarea{width:100%;font:inherit;font-size:16px;color:var(--ink);background:var(--card);border:2px solid var(--line);border-radius:10px;padding:10px}
+#title{text-align:center;font-size:22px;font-weight:700;background:none;border-style:dashed}
+.wheel{position:relative;margin:18px auto 8px;max-width:340px}
+canvas{width:100%;display:block}
+.wheel::before{content:"";position:absolute;top:-6px;left:50%;transform:translateX(-50%);border:15px solid transparent;border-top:28px solid var(--ink);z-index:1}
+#spin{position:absolute;inset:32%;border-radius:50%;border:4px solid var(--ink);background:var(--card);color:var(--ink);font-family:inherit;font-size:26px;font-weight:700;cursor:pointer}
+button:disabled{opacity:.5}
+#result{font-size:24px;font-weight:700;min-height:2.6em;margin:8px 0;overflow-wrap:anywhere}
+label{display:block;text-align:left;font-weight:700;margin-bottom:6px}
+#again{font:inherit;width:100%;margin-top:8px;padding:12px;border:0;border-radius:10px;background:var(--btn);color:var(--btnink)}
+</style>
+</head>
+<body>
+<main>
+<input id="title" aria-label="抽選のタイトル" value="プレゼント">
+<div class="wheel"><canvas id="c" width="680" height="680"></canvas><button id="spin">回す</button></div>
+<div id="result" aria-live="polite"></div>
+<label for="items">選択肢（1行に1つ）</label>
+<textarea id="items" rows="7">Aさん
+Bさん
+Cさん
+Dさん
+Eさん
+Fさん</textarea>
+<button id="again" hidden>当たった項目を外す</button>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const t=$('title'),a=$('items'),c=$('c'),g=c.getContext('2d'),spin=$('spin'),out=$('result'),again=$('again');
+const colors=['#f2b63d','#2f9e8f','#e4604e','#5b7bd5','#9cbf45','#c5679c'];
+let angle=0,busy=false,won=-1;
+try{const s=JSON.parse(localStorage.getItem('roulette'));if(s){t.value=s.t;a.value=s.a}}catch(e){}
+const list=()=>a.value.split('\n').map(x=>x.trim()).filter(Boolean);
+function save(){try{localStorage.setItem('roulette',JSON.stringify({t:t.value,a:a.value}))}catch(e){}}
+function draw(){
+  const L=list(),n=L.length,R=330;
+  g.clearRect(0,0,680,680);g.save();g.translate(340,340);g.rotate(angle);
+  if(!n){g.beginPath();g.arc(0,0,R,0,7);g.fillStyle='#b9cfca';g.fill()}
+  L.forEach((name,i)=>{
+    const s=Math.PI*2/n,from=-Math.PI/2+i*s;
+    g.beginPath();g.moveTo(0,0);g.arc(0,0,R,from,from+s);
+    let k=i%colors.length;if(i===n-1&&k===0&&n>1)k=2;
+    g.fillStyle=colors[k];g.fill();
+    g.save();g.rotate(from+s/2);g.fillStyle='#10201d';g.textAlign='right';g.textBaseline='middle';
+    g.font='bold '+Math.max(12,Math.min(34,s*180))+'px sans-serif';
+    g.fillText(name.length>8?name.slice(0,7)+'…':name,R-18,0,180);g.restore();
+  });
+  g.restore();
+}
+function refresh(){won=-1;again.hidden=true;out.textContent='';spin.disabled=list().length<2;if(spin.disabled)out.textContent='選択肢を2つ以上書いてください';draw();save()}
+function rand(n){const u=new Uint32Array(1),max=4294967296-4294967296%n;do crypto.getRandomValues(u);while(u[0]>=max);return u[0]%n}
+spin.onclick=()=>{
+  const L=list(),n=L.length;if(busy||n<2)return;
+  busy=true;spin.disabled=a.disabled=true;again.hidden=true;out.textContent='抽選中…';
+  const win=rand(n),s=Math.PI*2/n,full=Math.PI*2;
+  const target=full-(win+.1+Math.random()*.8)*s;
+  const start=angle,delta=full*5+((target-start)%full+full)%full;
+  const dur=matchMedia('(prefers-reduced-motion:reduce)').matches?200:4000,t0=performance.now();
+  requestAnimationFrame(function step(now){
+    const p=Math.min(1,Math.max(0,(now-t0)/dur));
+    angle=start+delta*(1-Math.pow(1-p,4));draw();
+    if(p<1)return requestAnimationFrame(step);
+    busy=false;won=win;spin.disabled=a.disabled=false;
+    out.textContent='結果：'+L[win];again.hidden=false;
+  });
+};
+again.onclick=()=>{const L=list();L.splice(won,1);a.value=L.join('\n');refresh()};
+a.oninput=refresh;t.oninput=save;
+refresh();
+</script>
+</body>
+</html>
